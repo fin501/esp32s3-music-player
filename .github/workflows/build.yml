@@ -1,0 +1,45 @@
+name: Build ESP32-S3 Firmware
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Arduino CLI
+        uses: arduino/setup-arduino-cli@v2
+
+      - name: Install ESP32 Core
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+
+      - name: Install Libraries
+        env:
+          ARDUINO_LIBRARY_ENABLE_UNSAFE_INSTALL: true
+        run: |
+          arduino-cli lib install "LovyanGFX"
+          arduino-cli lib install "ElegantOTA"
+          arduino-cli lib install --git-url https://github.com/schreibfaul1/ESP32-audioI2S.git
+
+      - name: Compile Sketch for Waveshare ESP32-S3-Touch-LCD-2.8
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=default_16MB,PSRAM=opi \
+            --output-dir build \
+            ./music_player
+
+      - name: Upload Firmware (.bin)
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32s3-music-player-bin
+          path: build/*.ino.bin
