@@ -119,6 +119,7 @@ int discAngle = 0;
 // 頁面與照片狀態
 int currentPage = 0;
 bool hasPhoto = false;
+String photoStatus = "No JPG/PNG on SD";
 
 // 觸控手勢與進度條拖曳狀態
 unsigned long lastTouchPoll = 0;
@@ -286,11 +287,53 @@ void loadPhotoToCache() {
   photoCache.fillSprite(COL_BG);
   hasPhoto = false;
 
-  // 優先讀取 /photo.jpg，其次 /photo.png（建議圖片縮放為 240x240，會自動置中顯示）
+  String targetPath = "";
+  bool isPng = false;
+
+  // 優先找 /photo.jpg 或 /photo.png，找不到則自動載入 SD 卡內第一張 JPG/JPEG/PNG
   if (SD_MMC.exists("/photo.jpg")) {
-    hasPhoto = drawImageFromSD("/photo.jpg", false);
+    targetPath = "/photo.jpg";
+    isPng = false;
   } else if (SD_MMC.exists("/photo.png")) {
-    hasPhoto = drawImageFromSD("/photo.png", true);
+    targetPath = "/photo.png";
+    isPng = true;
+  } else {
+    File root = SD_MMC.open("/");
+    if (root && root.isDirectory()) {
+      File file = root.openNextFile();
+      while (file) {
+        if (!file.isDirectory()) {
+          String name = file.name();
+          if (!name.startsWith("/")) name = "/" + name;
+          String lower = name;
+          lower.toLowerCase();
+          // 略過 macOS 隱藏檔 (._開頭)
+          if (!name.startsWith("/._")) {
+            if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
+              targetPath = name;
+              isPng = false;
+              break;
+            } else if (lower.endsWith(".png")) {
+              targetPath = name;
+              isPng = true;
+              break;
+            }
+          }
+        }
+        file = root.openNextFile();
+      }
+    }
+  }
+
+  if (targetPath.length() > 0) {
+    hasPhoto = drawImageFromSD(targetPath.c_str(), isPng);
+    if (hasPhoto) {
+      photoStatus = targetPath;
+    } else {
+      photoStatus = "Err: " + targetPath;
+    }
+  } else {
+    photoStatus = "No JPG/PNG on SD";
   }
 }
 
@@ -370,7 +413,7 @@ void drawPlayerPage() {
   canvas.setCursor(116, 98);
   canvas.print("ESP32-S3 HiFi");
 
-  // 進度條與時間（支援拖曳即時預覽）
+  // 進度條與時間（支援拖曳即時預覽，並相容 CBR / VBR MP3）
   uint32_t totSec = isPlaying ? audio.getAudioFileDuration() : 0;
   uint32_t curSec = 0;
   float progress = 0.0f;
@@ -380,7 +423,12 @@ void drawPlayerPage() {
     curSec = (uint32_t)(seekProgress * totSec);
   } else {
     curSec = isPlaying ? audio.getAudioCurrentTime() : 0;
-    progress = (totSec > 0) ? (float)curSec / totSec : 0.0f;
+    if (totSec > 0) {
+      progress = (float)curSec / (float)totSec;
+    } else if (isPlaying) {
+      uint32_t fSize = audio.getFileSize();
+      progress = (fSize > 0) ? (float)audio.getAudioFilePosition() / (float)fSize : 0.0f;
+    }
   }
   if (progress < 0.0f) progress = 0.0f;
   if (progress > 1.0f) progress = 1.0f;
@@ -465,11 +513,14 @@ void drawPhotoPage() {
     canvas.setCursor(52, 118);
     canvas.print("尚未載入照片");
     canvas.setFont(&fonts::Font2);
+    canvas.setTextColor(COL_ACCENT);
+    canvas.setCursor(32, 152);
+    String st = photoStatus;
+    if (st.length() > 22) st = st.substring(0, 22) + "..";
+    canvas.print(st);
     canvas.setTextColor(COL_SUBTEXT);
-    canvas.setCursor(38, 152);
-    canvas.print("Upload photo.jpg");
-    canvas.setCursor(46, 174);
-    canvas.print("(240x240) via OTA");
+    canvas.setCursor(36, 174);
+    canvas.print("Upload JPG/PNG via OTA");
   }
 
   // 頂部精簡狀態提示
@@ -747,13 +798,14 @@ void loop() {
         isTouching = false;
         touchMissCount = 0;
 
-                if (isSeeking) {
-          // [放開進度條 -> 執行跳轉]
+        if (isSeeking) {
+          // [放開進度條 -> 執行檔案位元組位置跳轉]
           isSeeking = false;
-          uint32_t totSec = audio.getAudioFileDuration();
-          if (isPlaying && totSec > 0) {
-            uint32_t targetSec = (uint32_t)(seekProgress * totSec);
-            audio.setAudioFilePosition(targetSec);
+          uint32_t fileSize = audio.getFileSize();
+          if (isPlaying && fileSize > 0) {
+            uint32_t targetPos = (uint32_t)((double)seekProgress * (double)fileSize);
+            if (targetPos >= fileSize && fileSize > 1024) targetPos = fileSize - 1024;
+            audio.setAudioFilePosition(targetPos);
           }
           lastUiRefresh = millis();
           drawUI();
