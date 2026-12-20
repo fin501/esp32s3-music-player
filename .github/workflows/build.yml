@@ -34,7 +34,7 @@ jobs:
       - name: Compile Sketch for Waveshare ESP32-S3-Touch-LCD-2.8
         run: |
           arduino-cli compile \
-            --fqbn esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=default_16MB,PSRAM=opi \
+            --fqbn esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi \
             --output-dir build \
             ./music_player
 
