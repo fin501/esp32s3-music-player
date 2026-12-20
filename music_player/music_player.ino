@@ -1,9 +1,10 @@
+#include <FS.h>
+#include <SD_MMC.h>
 #include <LovyanGFX.hpp>
 #include <Wire.h>
 #include <WiFi.h>
 #include <WebServer.h>
 #include <ElegantOTA.h>
-#include <SD_MMC.h>
 #include <vector>
 #include "Audio.h"
 
@@ -245,15 +246,51 @@ void scanMP3Files() {
   }
 }
 
+bool drawImageFromSD(const char* path, bool isPng) {
+  File f = SD_MMC.open(path, FILE_READ);
+  if (!f) return false;
+
+  size_t len = f.size();
+  if (len == 0 || len > 4 * 1024 * 1024) {
+    f.close();
+    return false;
+  }
+
+  // 優先使用 PSRAM 配置暫存區，避免佔用內部 SRAM
+  uint8_t* buf = (uint8_t*)ps_malloc(len);
+  if (!buf) buf = (uint8_t*)malloc(len);
+  if (!buf) {
+    f.close();
+    return false;
+  }
+
+  size_t totalRead = 0;
+  while (totalRead < len) {
+    size_t n = f.read(buf + totalRead, len - totalRead);
+    if (n == 0) break;
+    totalRead += n;
+  }
+  f.close();
+
+  bool ok = false;
+  if (totalRead == len) {
+    ok = isPng ? photoCache.drawPng(buf, (uint32_t)len, 0, 40)
+               : photoCache.drawJpg(buf, (uint32_t)len, 0, 40);
+  }
+
+  free(buf);
+  return ok;
+}
+
 void loadPhotoToCache() {
   photoCache.fillSprite(COL_BG);
   hasPhoto = false;
 
   // 優先讀取 /photo.jpg，其次 /photo.png（建議圖片縮放為 240x240，會自動置中顯示）
   if (SD_MMC.exists("/photo.jpg")) {
-    hasPhoto = photoCache.drawJpgFile(SD_MMC, "/photo.jpg", 0, 40);
+    hasPhoto = drawImageFromSD("/photo.jpg", false);
   } else if (SD_MMC.exists("/photo.png")) {
-    hasPhoto = photoCache.drawPngFile(SD_MMC, "/photo.png", 0, 40);
+    hasPhoto = drawImageFromSD("/photo.png", true);
   }
 }
 
