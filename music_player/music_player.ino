@@ -747,19 +747,13 @@ void loop() {
         isTouching = false;
         touchMissCount = 0;
 
-        if (isSeeking) {
+                if (isSeeking) {
           // [放開進度條 -> 執行跳轉]
           isSeeking = false;
           uint32_t totSec = audio.getAudioFileDuration();
           if (isPlaying && totSec > 0) {
-            uint16_t targetSec = (uint16_t)(seekProgress * totSec);
-            audio.setAudioPlayPosition(targetSec);
-          } else if (isPlaying) {
-            // 若 VBR MP3 尚未取得總秒數，改用檔案位元組位置跳轉
-            uint32_t fileSize = audio.getFileSize();
-            if (fileSize > 0) {
-              audio.setFilePos((uint32_t)(seekProgress * fileSize));
-            }
+            uint32_t targetSec = (uint32_t)(seekProgress * totSec);
+            audio.setAudioFilePosition(targetSec);
           }
           lastUiRefresh = millis();
           drawUI();
